@@ -1,24 +1,36 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 
-const databaseUrl = process.env.DATABASE_URL;
-
-if (!databaseUrl) {
-  throw new Error("DATABASE_URL is required");
-}
-
 const globalForDb = globalThis as typeof globalThis & {
   __arenaNextJsPostgresqlPool?: Pool;
 };
 
-export const pool =
-  globalForDb.__arenaNextJsPostgresqlPool ??
-  new Pool({
-    connectionString: databaseUrl,
-  });
-
-if (process.env.NODE_ENV !== "production") {
-  globalForDb.__arenaNextJsPostgresqlPool = pool;
+function getDatabaseUrl(): string | undefined {
+  return process.env.DATABASE_URL;
 }
 
-export const db = drizzle(pool);
+function createPool(): Pool {
+  const databaseUrl = getDatabaseUrl();
+  if (!databaseUrl) {
+    throw new Error("DATABASE_URL is required");
+  }
+  return new Pool({
+    connectionString: databaseUrl,
+  });
+}
+
+export const pool =
+  globalForDb.__arenaNextJsPostgresqlPool ??
+  // Only create the pool when DATABASE_URL is present (avoids build-time crash)
+  (getDatabaseUrl()
+    ? (globalForDb.__arenaNextJsPostgresqlPool = createPool())
+    : (null as unknown as Pool));
+
+export const db = getDatabaseUrl()
+  ? drizzle(pool)
+  : (null as unknown as ReturnType<typeof drizzle>);
+
+/** Returns true when a real DATABASE_URL is configured */
+export function isDatabaseConfigured(): boolean {
+  return Boolean(getDatabaseUrl());
+}
